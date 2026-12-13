@@ -366,7 +366,7 @@ export function createTreeMaterials() {
   barkTex.colorSpace = THREE.SRGBColorSpace; barkTex.anisotropy = 4;
 
   const canopy = new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.9, metalness: 0.0, flatShading: true, map: leafTex,
+    vertexColors: true, roughness: 0.9, metalness: 0.0, flatShading: false, map: leafTex,
   });
   canopy.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = { value: 0 };

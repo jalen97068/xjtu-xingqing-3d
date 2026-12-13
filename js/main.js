@@ -9,10 +9,21 @@ const $ = (id) => document.getElementById(id);
 const app = $('app');
 const canvas = $('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
+const MAX_DPR = 1.0;
+const MIN_DPR = 0.7;
+let renderScale = Math.min(window.devicePixelRatio || 1, 0.9);
+function applyRenderScale(s) {
+  renderScale = Math.max(MIN_DPR, Math.min(MAX_DPR, s));
+  renderer.setPixelRatio(renderScale);
+}
+renderer.setPixelRatio(renderScale);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// The sun and every caster are static. Re-render the shadow map only when
+// the time of day changes, not on every animation frame.
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -46,9 +57,9 @@ const hemi = new THREE.HemisphereLight(0xd6e8f7, 0x565244, 1.05);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0cf, 3.0);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
-sun.shadow.camera.left = -720; sun.shadow.camera.right = 720;
-sun.shadow.camera.top = 720; sun.shadow.camera.bottom = -720;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -620; sun.shadow.camera.right = 620;
+sun.shadow.camera.top = 620; sun.shadow.camera.bottom = -620;
 sun.shadow.camera.near = 10; sun.shadow.camera.far = 2600;
 sun.shadow.bias = -0.00035;
 sun.shadow.normalBias = 0.05;
@@ -99,7 +110,9 @@ const state = {
   time: 14.5, auto: false, mode: 'orbit', night: 0, sunElev: 1,
   focus: null, ready: false,
 };
-function updateSun(t) {
+let lastShadowAt = -1e9;
+let lastAutoSun = 0;
+function updateSun(t, forceShadow = true) {
   const ang = (t - 6) / 12 * Math.PI;
   const elev = Math.sin(ang);
   state.sunElev = elev;
@@ -139,6 +152,11 @@ function updateSun(t) {
   scene.fog.density = 0.00022 + state.night * 0.00024;
   stars.material.opacity = state.night * 0.9;
   clouds.children.forEach(c => { c.material.opacity = 0.50 * day; });
+  const now = performance.now();
+  if (forceShadow || now - lastShadowAt > 900) {
+    renderer.shadowMap.needsUpdate = true;
+    lastShadowAt = now;
+  }
   renderer.toneMappingExposure = 1.10 - state.night * 0.30;
 
   // buildings / lamps
@@ -183,6 +201,7 @@ orbit.zoomSpeed = 0.85;
 
 /* ---------------- render loop ---------------- */
 let frames = 0, fpsT = 0, fps = 60;
+let lastScaleCheck = 0, lastScaleUp = 0, adaptiveStart = 0, lastTreeMode = '';
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, clock.getDelta());
@@ -193,13 +212,38 @@ function animate() {
     $('fps').textContent = fps + ' FPS';
   }
   frames++;
+  // Adaptive internal resolution: start slightly below native, wait for shader
+  // compilation to finish, then step toward a steady ~55-60 FPS.
+  if (window.__ready) {
+    if (!adaptiveStart) adaptiveStart = now + 4500;
+    if (now > adaptiveStart && now - lastScaleCheck > 1600) {
+      if (fps < 54 && renderScale > MIN_DPR + 0.001) {
+        applyRenderScale(renderScale - 0.05);
+        lastScaleCheck = now; lastScaleUp = now;
+      } else if (fps > 60 && renderScale < MAX_DPR - 0.001 && now - lastScaleUp > 6000) {
+        applyRenderScale(renderScale + 0.05);
+        lastScaleCheck = now; lastScaleUp = now;
+      } else {
+        lastScaleCheck = now;
+      }
+    }
+  }
+  if (world && state.mode !== lastTreeMode) {
+    lastTreeMode = state.mode;
+    world.setTreeMode(state.mode);
+    renderer.shadowMap.needsUpdate = true;
+  }
   if (state.auto) {
     state.time = (state.time + dt * 0.12) % 24;
-    updateSun(state.time);
+    if (now - lastAutoSun > 250) {
+      updateSun(state.time, false);
+      lastAutoSun = now;
+    }
     $('time-slider').value = state.time;
   }
   if (state.mode === 'orbit') orbit.update();
   if (explore) explore.update(dt);
+  if (world && state.mode === 'walk') world.updateTreeLOD(camera.position);
   // water
   const t = clock.elapsedTime;
   for (const u of waterUniforms()) u.uTime.value = t;
@@ -224,7 +268,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
+  renderer.setPixelRatio(renderScale);
 });
 
 /* ---------------- boot ---------------- */
@@ -283,3 +327,4 @@ function handleViewParam() {
 }
 
 window.__app = { state, camera, orbit, scene, renderer, updateSun };
+window.__perf = { getScale: () => renderScale, getFps: () => fps };

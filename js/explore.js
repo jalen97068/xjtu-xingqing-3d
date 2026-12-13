@@ -255,7 +255,18 @@ export function initExplore(ctx) {
     ray.setFromCamera(ndc, camera);
     const objs = [...landmarkCtl.pickables, ...world.buildingMeshes];
     const hits = ray.intersectObjects(objs, false);
-    return hits.length ? hits[0].object : null;
+    for (const hit of hits) {
+      let building = hit.object.userData.building || null;
+      const ranges = hit.object.userData.buildingRanges;
+      if (ranges && hit.faceIndex != null) {
+        // Batched facades: find the source building by its face range.
+        for (const r of ranges) {
+          if (hit.faceIndex >= r.start && hit.faceIndex < r.end) { building = r.b; break; }
+        }
+      }
+      if (building || hit.object.userData.landmarkKey) return { object: hit.object, building };
+    }
+    return null;
   }
 
   function landmarkById(id) { return data.landmarks.find(l => l.id === id); }
@@ -298,14 +309,15 @@ export function initExplore(ctx) {
     if (locked) exitLock();
   }
 
-  function handlePick(obj) {
-    if (!obj) { toast('这里没有可查看的对象'); return; }
+  function handlePick(hit) {
+    if (!hit) { toast('这里没有可查看的对象'); return; }
+    const obj = hit.object;
     if (obj.userData.landmarkKey) {
       const id = KEY2ID[obj.userData.landmarkKey];
       const l = landmarkById(id);
       if (l) { showLandmark(l, landmarkCtl.groups[obj.userData.landmarkKey]); return; }
     }
-    if (obj.userData.building) { showBuilding(obj.userData.building); return; }
+    if (hit.building) { showBuilding(hit.building); return; }
   }
 
   /* ---------- camera moves ---------- */

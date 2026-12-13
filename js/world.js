@@ -152,8 +152,9 @@ export function makeGroundMaterials() {
 
 /* ---------------- tree geometry ---------------- */
 function ni(g) { return g.index ? g.toNonIndexed() : g; }
-function blob(r, x, y, z, sx = 1, sy = 1, sz = 1, color = 0xffffff) {
-  const g = new THREE.IcosahedronGeometry(r, 2);
+let treeBlobDetail = 0;
+function blob(r, x, y, z, sx = 1, sy = 1, sz = 1, color = 0xffffff, detail = treeBlobDetail) {
+  const g = new THREE.IcosahedronGeometry(r, detail);
   const pos = g.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
@@ -196,7 +197,9 @@ function treeTrunk(h, r0, r1, branches) {
   for (const br of branches) parts.push(branchGeo(0, h * br[0], 0, br[1], h * br[2], br[3], r1 * 0.55, r1 * 0.20));
   return mergeGeometries(parts);
 }
-export function treeGeometries() {
+export function treeGeometries(quality = 'low') {
+  const high = quality === 'high';
+  treeBlobDetail = high ? 2 : 0;
   const out = {};
   // plane tree: tall trunk, broad layered canopy
   {
@@ -219,7 +222,7 @@ export function treeGeometries() {
     const parts = [];
     for (let i = 0; i < 5; i++) {
       const r = 2.7 - i * 0.44, y = 5.2 + i * 2.0, h = 4.4 - i * 0.3;
-      const g = new THREE.ConeGeometry(r, h, 9, 1);
+      const g = new THREE.ConeGeometry(r, h, high ? 9 : 7, 1);
       g.translate(0, y, 0);
       const pos = g.attributes.position; const col = new Float32Array(pos.count * 3); const c = new THREE.Color(0x2b4b30);
       for (let k = 0; k < pos.count; k++) { const v = 0.78 + Math.random() * 0.38; col[k * 3] = c.r * v; col[k * 3 + 1] = c.g * v; col[k * 3 + 2] = c.b * v; }
@@ -245,7 +248,7 @@ export function treeGeometries() {
       blob(2.4, -2.7, 7.1, 0.3, 0.9, 0.75, 0.9, 0x83a258),
       blob(2.4, 2.8, 7.2, -0.3, 0.9, 0.75, 0.9, 0x83a258),
     ];
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < (high ? 14 : 8); i++) {
       const a = Math.random() * Math.PI * 2, r = 2.4 + Math.random() * 1.5;
       const g = new THREE.ConeGeometry(0.30, 3.6 + Math.random() * 2.6, 4, 1);
       g.rotateX(Math.PI); g.translate(Math.cos(a) * r, 6.6, Math.sin(a) * r);
@@ -488,6 +491,17 @@ export async function buildWorld(scene, data, progress = () => {}) {
   /* ---- buildings ---- */
   const outsideWall = [], outsideRoof = [];
   const roofMat = gm.roofMat.clone();
+  roofMat.vertexColors = true;
+  // Inside-campus buildings are batched into a handful of draw calls. Each
+  // merged mesh keeps a face-index -> building map so clicking a facade still
+  // opens the correct building archive.
+  const insideWalls = {
+    stone: { geos: [], ranges: [], cursor: 0 },
+    brick: { geos: [], ranges: [], cursor: 0 },
+    plain: { geos: [], ranges: [], cursor: 0 },
+  };
+  const insideRoofGeos = [], insideRoofRanges = [];
+  let roofCursor = 0;
   for (let i = 0; i < data.buildings.length; i++) {
     const b = data.buildings[i];
     if (b.poly.length < 3) continue;
@@ -535,21 +549,29 @@ export async function buildWorld(scene, data, progress = () => {}) {
     }), false);
 
     if (b.inside) {
-      const mat = b.kind === 'wallhouse'
-        ? new THREE.MeshStandardMaterial({ color: new THREE.Color(b.wall), roughness: 0.92, metalness: 0.0 })
-        : facadeMaterial({ color: b.wall, kind: b.kind, seed: i * 0.37, brick: isBrick });
-      facadeMats.push(mat);
-      const mesh = new THREE.Mesh(wall, mat);
-      mesh.castShadow = true; mesh.receiveShadow = true;
-      mesh.userData.building = b;
-      mesh.name = b.name || ('building-' + b.id);
-      group.add(mesh);
-      buildingMeshes.push(mesh);
-      const rm = roofMat.clone(); rm.color = new THREE.Color(b.roof).multiplyScalar(1.18);
-      const roofMesh = new THREE.Mesh(roofMerged, rm);
-      roofMesh.castShadow = true; roofMesh.receiveShadow = true;
-      roofMesh.userData.building = b;
-      group.add(roofMesh);
+      const bucket = b.kind === 'wallhouse'
+        ? insideWalls.plain
+        : (isBrick ? insideWalls.brick : insideWalls.stone);
+      const wn = wall.attributes.position.count;
+      const wc = new Float32Array(wn * 3);
+      const wallColor = new THREE.Color(b.wall);
+      for (let k = 0; k < wn; k++) { wc[k * 3] = wallColor.r; wc[k * 3 + 1] = wallColor.g; wc[k * 3 + 2] = wallColor.b; }
+      wall.setAttribute('color', new THREE.BufferAttribute(wc, 3));
+      const wallFaces = wn / 3;
+      bucket.ranges.push({ start: bucket.cursor, end: bucket.cursor + wallFaces, b });
+      bucket.cursor += wallFaces;
+      bucket.geos.push(wall);
+
+      const rn = roofMerged.attributes.position.count;
+      const rc = new Float32Array(rn * 3);
+      const roofColor = new THREE.Color(b.roof).multiplyScalar(1.18);
+      for (let k = 0; k < rn; k++) { rc[k * 3] = roofColor.r; rc[k * 3 + 1] = roofColor.g; rc[k * 3 + 2] = roofColor.b; }
+      roofMerged.setAttribute('color', new THREE.BufferAttribute(rc, 3));
+      const roofFaces = rn / 3;
+      insideRoofRanges.push({ start: roofCursor, end: roofCursor + roofFaces, b });
+      roofCursor += roofFaces;
+      insideRoofGeos.push(roofMerged);
+
       stats.buildings++;
     } else {
       const wallG = wall.clone();
@@ -567,6 +589,36 @@ export async function buildWorld(scene, data, progress = () => {}) {
       outsideRoof.push(roofG);
     }
   }
+  function addInsideBatches(bucket, material, name) {
+    if (!bucket.geos.length) return;
+    const mesh = new THREE.Mesh(mergeFlat(bucket.geos, false), material);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.name = name;
+    mesh.userData.buildingRanges = bucket.ranges;
+    group.add(mesh);
+    buildingMeshes.push(mesh);
+  }
+  const stoneFacade = facadeMaterial({ color: '#ffffff', kind: 'generic', seed: 0.0, brick: false });
+  stoneFacade.vertexColors = true;
+  facadeMats.push(stoneFacade);
+  addInsideBatches(insideWalls.stone, stoneFacade, 'buildings-stone');
+
+  const brickFacade = facadeMaterial({ color: '#ffffff', kind: 'oldbrick', seed: 0.0, brick: true });
+  brickFacade.vertexColors = true;
+  facadeMats.push(brickFacade);
+  addInsideBatches(insideWalls.brick, brickFacade, 'buildings-brick');
+
+  addInsideBatches(insideWalls.plain, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0 }), 'buildings-plain');
+
+  if (insideRoofGeos.length) {
+    const roofMesh = new THREE.Mesh(mergeFlat(insideRoofGeos, false), roofMat);
+    roofMesh.castShadow = true; roofMesh.receiveShadow = true;
+    roofMesh.name = 'roofs';
+    roofMesh.userData.buildingRanges = insideRoofRanges;
+    group.add(roofMesh);
+    buildingMeshes.push(roofMesh);
+  }
+
   if (outsideWall.length) {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.02 });
     const merged = mergeFlat(outsideWall, false);
@@ -581,19 +633,26 @@ export async function buildWorld(scene, data, progress = () => {}) {
   progress(38, '筑起教学楼与宿舍…');
 
   /* ---- trees ---- */
-  const treeGeos = treeGeometries();
+  const treeGeos = treeGeometries('low');
+  const treeGeosHigh = treeGeometries('high');
   const { canopy: canopyMat, trunk: trunkMat } = createTreeMaterials();
   const treeGroups = {};
   for (const t of data.trees) {
     (treeGroups[t.t] ||= []).push(t);
   }
   const treeRoot = new THREE.Group(); treeRoot.name = 'trees';
+  // In walk/fly mode only nearby canopy chunks are drawn; the global canopy
+  // meshes stay for the overview where the whole campus is visible.
+  const treeWalkRoot = new THREE.Group(); treeWalkRoot.name = 'trees-walk'; treeWalkRoot.visible = false;
   for (const [type, list] of Object.entries(treeGroups)) {
     const geo = treeGeos[type] || treeGeos.plane;
     const trunkMesh = new THREE.InstancedMesh(geo.trunk, trunkMat, list.length);
     const canopyMesh = new THREE.InstancedMesh(geo.canopy, canopyMat, list.length);
+    trunkMesh.name = `trunk-${type}`;
+    canopyMesh.name = `canopy-${type}`;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const c = new THREE.Color();
+    const placed = [];
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
       p.set(t.p[0], 0, t.p[1]);
@@ -606,14 +665,60 @@ export async function buildWorld(scene, data, progress = () => {}) {
       else if (type === 'pine') c.setRGB(v * 0.9, v, v * 0.9);
       else c.setRGB(v * 0.96, v, v * 0.88);
       canopyMesh.setColorAt(i, c);
+      placed.push({ x: t.p[0], z: t.p[1], r: t.r, sx: t.s, sy: t.s * (0.92 + (i % 7) * 0.02), color: c.clone() });
     }
     trunkMesh.castShadow = true; trunkMesh.receiveShadow = true;
     canopyMesh.castShadow = true; canopyMesh.receiveShadow = true;
     trunkMesh.instanceMatrix.needsUpdate = true; canopyMesh.instanceMatrix.needsUpdate = true;
     if (canopyMesh.instanceColor) canopyMesh.instanceColor.needsUpdate = true;
     treeRoot.add(trunkMesh, canopyMesh);
+
+    // 170 m chunks keep the walk-mode draw list small and let the GPU cull
+    // most of the campus trees behind the camera.
+    const CELL = 170, cells = new Map();
+    for (const rec of placed) {
+      const key = Math.floor((rec.x + 800) / CELL) + ',' + Math.floor((rec.z + 800) / CELL);
+      let arr = cells.get(key);
+      if (!arr) { arr = []; cells.set(key, arr); }
+      arr.push(rec);
+    }
+    for (const arr of cells.values()) {
+      const highGeo = (treeGeosHigh[type] || treeGeosHigh.plane).canopy;
+      const cm = new THREE.InstancedMesh(highGeo, canopyMat, arr.length);
+      const mm = new THREE.Matrix4(), qq = new THREE.Quaternion(), ss = new THREE.Vector3(), pp = new THREE.Vector3();
+      let cx = 0, cz = 0;
+      for (let j = 0; j < arr.length; j++) {
+        const rec = arr[j];
+        cx += rec.x; cz += rec.z;
+        pp.set(rec.x, 0, rec.z);
+        qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rec.r);
+        ss.set(rec.sx, rec.sy, rec.sx);
+        mm.compose(pp, qq, ss);
+        cm.setMatrixAt(j, mm);
+        cm.setColorAt(j, rec.color);
+      }
+      cm.castShadow = true; cm.receiveShadow = true;
+      cm.instanceMatrix.needsUpdate = true;
+      if (cm.instanceColor) cm.instanceColor.needsUpdate = true;
+      cm.computeBoundingSphere();
+      cm.userData.cx = cx / arr.length; cm.userData.cz = cz / arr.length;
+      treeWalkRoot.add(cm);
+    }
   }
-  group.add(treeRoot);
+  group.add(treeRoot, treeWalkRoot);
+  function setTreeMode(mode) {
+    const walk = mode === 'walk';
+    treeRoot.children.forEach(o => { if (o.name.startsWith('canopy')) o.visible = !walk; });
+    treeWalkRoot.visible = walk;
+  }
+  function updateTreeLOD(pos) {
+    if (!treeWalkRoot.visible) return;
+    const R = 360, R2 = R * R;
+    for (const m of treeWalkRoot.children) {
+      const dx = m.userData.cx - pos.x, dz = m.userData.cz - pos.z;
+      m.visible = dx * dx + dz * dz < R2;
+    }
+  }
   progress(56, '种下梧桐、雪松与樱花…');
 
   /* ---- boundary fence ---- */
@@ -631,7 +736,7 @@ export async function buildWorld(scene, data, progress = () => {}) {
   const env = buildLandmarkEnv(group, data, gm);
   progress(70, '布置腾飞塔水池与广场…');
 
-  return { group, gm, facadeMats, colliders, buildingMeshes, stats, lampInfo, env, roofMat };
+  return { group, gm, facadeMats, colliders, buildingMeshes, stats, lampInfo, env, roofMat, setTreeMode, updateTreeLOD };
 }
 
 /* ---------------- helpers ---------------- */
