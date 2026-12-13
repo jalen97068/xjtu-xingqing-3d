@@ -439,6 +439,13 @@ export async function buildWorld(scene, data, progress = () => {}) {
     const g = polygonGeometry(pl.poly, 0.09);
     if (pl.tex === 'grass') { lawnGeos.push(g); } else { paveGeos.push(g); }
   }
+  // four lawn panels in the Four Great Inventions plaza, like the real forecourt
+  for (const [x0, z0, x1, z1] of [
+    [-44, -2, -20, 30], [14, -2, 38, 30],
+    [-44, 48, -20, 80], [14, 48, 38, 80],
+  ]) {
+    lawnGeos.push(polygonGeometry(rect(x0, z0, x1, z1), 0.095));
+  }
   if (paveGeos.length) { const m = new THREE.Mesh(mergeFlat(paveGeos, false), gm.paveMat); m.receiveShadow = true; m.name = 'plazas'; group.add(m); }
   // north gate approach walk + zebra crossing
   {
@@ -449,9 +456,9 @@ export async function buildWorld(scene, data, progress = () => {}) {
     const rm = new THREE.Mesh(roadFix, gm.asphaltMat); rm.receiveShadow = true; rm.name = 'gate-road'; group.add(rm);
     const stripeMat = new THREE.MeshStandardMaterial({ color: 0xe8e6dc, roughness: 0.85 });
     const sg = [];
-    for (let i = 0; i < 9; i++) {
-      const g = new THREE.BoxGeometry(1.1, 0.03, 2.6);
-      g.translate(-7.2 + i * 1.6, 0.075, -541.5);
+    for (let i = 0; i < 18; i++) {
+      const g = new THREE.BoxGeometry(0.55, 0.012, 3.2);
+      g.translate(-9.0 + i * 1.05, 0.064, -541.5);
       sg.push(g);
     }
     // center lane dashes, kept clear of the crossing
@@ -616,6 +623,8 @@ export async function buildWorld(scene, data, progress = () => {}) {
   /* ---- lamps & props ---- */
   const lampInfo = buildLamps(group, data);
   buildBenches(group, data);
+  const carCount = buildCars(group, data);
+  stats.cars = carCount;
   progress(66, '点亮路灯与长椅…');
 
   /* ---- extra landmark environment ---- */
@@ -845,6 +854,87 @@ function buildBenches(group, data) {
   }
   mesh.castShadow = true; mesh.receiveShadow = true;
   group.add(mesh);
+}
+
+/* ---------------- cars on the main roads ---------------- */
+function buildCars(group, data) {
+  const spots = [];
+  for (const r of data.roads) {
+    if (!r.name || (r.w || 0) < 7 || !r.pts || r.pts.length < 2) continue;
+    let travelled = 0, last = -999;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [x0, z0] = r.pts[i - 1], [x1, z1] = r.pts[i];
+      const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz);
+      if (len < 4) { travelled += len; continue; }
+      const ux = dx / len, uz = dz / len;
+      for (const t of [0.32, 0.72]) {
+        const d = travelled + len * t;
+        if (d - last < 95) continue;
+        const x = x0 + dx * t, z = z0 + dz * t;
+        // keep the north-gate axis and the crosswalk clear
+        if (Math.abs(x + 3) < 17 && z > -565 && z < -520) continue;
+        const lane = (spots.length % 2 ? 1 : -1) * (2.6 + Math.random() * 0.5);
+        const px = x - uz * lane, pz = z + ux * lane;
+        spots.push({ x: px, z: pz, yaw: Math.atan2(dx, dz) });
+        last = d;
+        if (spots.length >= 46) break;
+      }
+      travelled += len;
+      if (spots.length >= 46) break;
+    }
+    if (spots.length >= 46) break;
+  }
+  if (!spots.length) return 0;
+
+  const bodyGeo = new THREE.BoxGeometry(1.82, 0.78, 4.35); bodyGeo.translate(0, 0.74, 0);
+  const cabinGeo = new THREE.BoxGeometry(1.58, 0.62, 2.25); cabinGeo.translate(0, 1.40, -0.18);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.35 });
+  const cabinMat = new THREE.MeshStandardMaterial({ color: 0x1b2329, roughness: 0.18, metalness: 0.55 });
+  const bodyMesh = new THREE.InstancedMesh(bodyGeo, bodyMat, spots.length);
+  const cabinMesh = new THREE.InstancedMesh(cabinGeo, cabinMat, spots.length);
+
+  const wheelGeo = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 12);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const wheelParts = [];
+  for (const sx of [-0.84, 0.84]) for (const sz of [-1.42, 1.42]) {
+    const w = wheelGeo.clone(); w.translate(sx, 0.34, sz); wheelParts.push(w);
+  }
+  const wheelsGeo = mergeFlat(wheelParts, false);
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111417, roughness: 0.9 });
+  const wheelsMesh = new THREE.InstancedMesh(wheelsGeo, wheelMat, spots.length);
+
+  const headGeo = mergeFlat([
+    new THREE.BoxGeometry(0.34, 0.16, 0.06).translate(-0.55, 0.66, 2.18),
+    new THREE.BoxGeometry(0.34, 0.16, 0.06).translate(0.55, 0.66, 2.18),
+  ], false);
+  const tailGeo = mergeFlat([
+    new THREE.BoxGeometry(0.30, 0.14, 0.06).translate(-0.55, 0.68, -2.18),
+    new THREE.BoxGeometry(0.30, 0.14, 0.06).translate(0.55, 0.68, -2.18),
+  ], false);
+  const headMat = new THREE.MeshBasicMaterial({ color: 0xfff4d6 });
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xb3261c });
+  const headMesh = new THREE.InstancedMesh(headGeo, headMat, spots.length);
+  const tailMesh = new THREE.InstancedMesh(tailGeo, tailMat, spots.length);
+
+  const palette = [0xe8e6df, 0xc9ccd0, 0x3a3f44, 0x8d1f1f, 0x1f3f6b, 0x6b7076, 0xd7d3c4, 0x2e4a3d];
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+  const c = new THREE.Color();
+  for (let i = 0; i < spots.length; i++) {
+    const v = spots[i];
+    p.set(v.x, 0.05, v.z);
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), v.yaw);
+    m.compose(p, q, s);
+    bodyMesh.setMatrixAt(i, m); cabinMesh.setMatrixAt(i, m);
+    wheelsMesh.setMatrixAt(i, m); headMesh.setMatrixAt(i, m); tailMesh.setMatrixAt(i, m);
+    c.setHex(palette[i % palette.length]);
+    bodyMesh.setColorAt(i, c);
+  }
+  for (const mesh of [bodyMesh, cabinMesh, wheelsMesh]) { mesh.castShadow = true; mesh.receiveShadow = true; }
+  bodyMesh.instanceMatrix.needsUpdate = true; cabinMesh.instanceMatrix.needsUpdate = true;
+  wheelsMesh.instanceMatrix.needsUpdate = true; headMesh.instanceMatrix.needsUpdate = true; tailMesh.instanceMatrix.needsUpdate = true;
+  if (bodyMesh.instanceColor) bodyMesh.instanceColor.needsUpdate = true;
+  group.add(bodyMesh, cabinMesh, wheelsMesh, headMesh, tailMesh);
+  return spots.length;
 }
 
 /* ---------------- special environments ---------------- */

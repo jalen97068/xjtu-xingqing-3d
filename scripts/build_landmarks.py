@@ -19,7 +19,15 @@ def mat(name, color, metallic=0.0, roughness=0.75, emission=None, emission_stren
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     m.diffuse_color = (*color, 1.0)
-    bsdf = m.node_tree.nodes.get('Principled BSDF')
+    nt = m.node_tree
+    bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if bsdf is None:
+        bsdf = nt.nodes.new('ShaderNodeBsdfPrincipled')
+    out = next((n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL'), None)
+    if out is None:
+        out = nt.nodes.new('ShaderNodeOutputMaterial')
+    if not out.inputs['Surface'].is_linked:
+        nt.links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
     bsdf.inputs['Base Color'].default_value = (*color, 1.0)
     bsdf.inputs['Metallic'].default_value = metallic
     bsdf.inputs['Roughness'].default_value = roughness
@@ -157,13 +165,13 @@ M_GREEN2 = mat('roof_green2', (0.24, 0.36, 0.29), 0.1, 0.7)
 def build_gate():
     objs = []
     objs.append(box('gate_step', 28, 8.5, 0.35, 0, 0, 0.175, M_STONE2, 0.04))
-    # curved canopy
+    # curved canopy: low on the west/left, sweeping up to the east/right
     xs = [-13 + 26 * i / 64 for i in range(65)]
-    def f(x): return 6.55 + 1.95 * (x / 13.0) ** 2 - 1.05 * (x / 13.0)
-    objs.append(curved_beam('gate_canopy', xs, 2.8, f, 3.0, M_WHITE))
+    def f(x): return 6.55 + 1.95 * (x / 13.0) ** 2 + 1.05 * (x / 13.0)
+    objs.append(curved_beam('gate_canopy', xs, 2.0, f, 1.4, M_WHITE))
     # pylons
-    objs.append(box('gate_left_pylon', 2.4, 1.6, 9.2, -12.2, -2.7, 4.6, M_WHITE, 0.07))
-    objs.append(box('gate_right_pylon', 2.4, 1.6, 7.0, 12.2, -2.7, 3.5, M_WHITE, 0.07))
+    objs.append(box('gate_left_pylon', 2.4, 1.6, 7.5, -12.2, -2.7, 3.75, M_WHITE, 0.07))
+    objs.append(box('gate_right_pylon', 2.4, 1.6, 9.6, 12.2, -2.7, 4.8, M_WHITE, 0.07))
     objs.append(box('gate_left_base', 3.2, 2.2, 0.6, -12.2, -2.7, 0.3, M_STONE2, 0.04))
     objs.append(box('gate_right_base', 3.2, 2.2, 0.6, 12.2, -2.7, 0.3, M_STONE2, 0.04))
     # central column + emblem
@@ -184,11 +192,7 @@ def build_gate():
         objs.append(box('rail_mid', 20, 0.05, 0.05, 0, y, 0.9, M_WHITE2))
         for i in range(11):
             objs.append(box(f'post_{i}', 0.06, 0.06, 1.65, -9 + i * 1.8, y, 0.83, M_WHITE2))
-    # lanterns
-    for i in range(3):
-        x = -5.5 + i * 5.5
-        objs.append(sphere(f'lantern_{i}', 0.27, x, -2.95, 5.0 - 0.10 * (i - 1) ** 2, M_RED, scale=(1, 0.8, 1.15)))
-        objs.append(cyl(f'lantern_cap_{i}', 0.13, 0.12, x, -2.95, 5.30 - 0.10 * (i - 1) ** 2, M_GOLD, verts=12))
+    # lanterns removed: the real gate has no hanging lanterns in its current form
     join_export('north_gate', objs)
 
 # ================================================================== LIBRARY

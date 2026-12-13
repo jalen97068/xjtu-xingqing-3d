@@ -1,7 +1,7 @@
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 import os
 
-SRC = r"C:\Users\JMM\Doubao\chats\2026-12-13\new-chat\xjtu-xingqing\data\shot_over7.png"
+SRC = r"C:\Users\JMM\Doubao\chats\2026-12-13\new-chat\xjtu-xingqing\data\shot_clean.png"
 OUT = r"C:\Users\JMM\Doubao\chats\2026-12-13\new-chat\xjtu-xingqing\assets\preview.jpg"
 W, H = 1200, 630
 

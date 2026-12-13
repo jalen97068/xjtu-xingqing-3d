@@ -82,18 +82,26 @@ export async function addLandmarks(scene, data, world) {
   // 北门：面向北（-Z），模型正面为 +Z，因此旋转 π
   const gatePos = [-3.6, -513.5];
   const gg = add('northGate', gate, gatePos, Math.PI, 1, [56, 13, 8], [0, 6.5, 0]);
-  const t1 = makeText('交通大学', { w: 8.6, h: 2.15, font: '600 150px "KaiTi","STKaiti","Songti SC",serif', color: '#171717' });
-  t1.position.set(-6.8, 8.85, 2.92);
+  const gateLight = new THREE.PointLight(0xffd7a2, 0, 95, 2);
+  gateLight.position.set(0, 6.4, 7.0);
+  gg.add(gateLight);
+  const t1 = makeText('交通大学', { w: 8.2, h: 1.5, font: '600 150px "KaiTi","STKaiti","Songti SC",serif', color: '#171717' });
+  t1.position.set(-6.8, 7.24, 2.06);
+  t1.rotation.z = -0.076;
   gg.add(t1);
-  const t2 = makeText('JIAOTONG UNIVERSITY', { w: 8.4, h: 1.15, font: '500 70px "Arial Narrow",Arial,sans-serif', color: '#171717', spacing: 4 });
-  t2.position.set(7.1, 7.55, 2.92);
+  const t2 = makeText('JIAOTONG UNIVERSITY', { w: 9.6, h: 1.0, font: '700 70px Arial,sans-serif', color: '#171717', spacing: 4 });
+  t2.position.set(6.9, 8.36, 2.06);
+  t2.rotation.z = 0.245;
   gg.add(t2);
 
   // 图书馆：正面朝南（+Z）
   const libPos = [-2.1, -99.45];
   const lib = add('library', library, libPos, 0, 1, [96, 50, 88], [0, 25, 0]);
+  const libLight = new THREE.PointLight(0xffe2b8, 0, 120, 2);
+  libLight.position.set(0, 16, 55);
+  lib.add(libLight);
   const lt = makeText('钱学森图书馆', { w: 16, h: 2.2, font: '600 130px "KaiTi","STKaiti","Songti SC",serif', color: '#2a2620', halo: 'rgba(247,242,228,.92)' });
-  lt.position.set(0, 9.15, 39.05);
+  lt.position.set(0, 10.9, 39.2);
   lib.add(lt);
 
   // 主楼E：正面朝北（-Z），旋转 π
@@ -121,7 +129,7 @@ export async function addLandmarks(scene, data, world) {
   ];
   const invObjs = { inv0, inv1, inv2, inv3 };
   for (const [x, z, key] of invPositions) {
-    add(key, invObjs[key], [x, z], Math.PI * 0.5, 1.45, [7, 5, 7], [0, 2.5, 0]);
+    add(key, invObjs[key], [x, z], Math.PI * 0.5, 2.0, [7, 5, 7], [0, 2.5, 0]);
   }
 
   // pick proxies for landmarks
@@ -136,5 +144,5 @@ export async function addLandmarks(scene, data, world) {
     pickables.push(proxy);
   }
 
-  return { root, groups, pickables };
+  return { root, groups, pickables, gateLight, libLight };
 }

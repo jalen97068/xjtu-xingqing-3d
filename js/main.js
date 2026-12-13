@@ -56,6 +56,9 @@ scene.add(sun, sun.target);
 const fill = new THREE.DirectionalLight(0x91b6d8, 0.35);
 fill.position.set(-400, 300, -500);
 scene.add(fill);
+const moon = new THREE.DirectionalLight(0xa9c1ea, 0.0);
+moon.position.set(-300, 520, -240);
+scene.add(moon);
 
 /* ---------------- world ---------------- */
 let world = null;
@@ -72,6 +75,7 @@ async function loadAll() {
   world = await buildWorld(scene, data, setLoad);
   setLoad(74, '安放校园地标…');
   landmarkCtl = await addLandmarks(scene, data, world);
+  updateSun(state.time);
   setLoad(96, '校准日照与天空…');
   await new Promise(r => setTimeout(r, 180));
   setLoad(100, '校园已就绪');
@@ -125,9 +129,12 @@ function updateSun(t) {
 
   sun.intensity = 3.0 * THREE.MathUtils.smoothstep(elev, -0.02, 0.2);
   sun.color.copy(new THREE.Color('#ffb37a').lerp(new THREE.Color('#fff3d8'), day));
-  hemi.intensity = 0.28 + 0.78 * day;
-  hemi.color.copy(new THREE.Color('#21304a').lerp(new THREE.Color('#cfe4f5'), day));
-  fill.intensity = 0.12 + 0.28 * day;
+  hemi.intensity = 0.42 + 0.64 * day;
+  hemi.color.copy(new THREE.Color('#33445f').lerp(new THREE.Color('#cfe4f5'), day));
+  fill.intensity = 0.16 + 0.24 * day + 0.14 * state.night;
+  moon.intensity = 0.55 * state.night;
+  if (landmarkCtl?.gateLight) landmarkCtl.gateLight.intensity = 260 * state.night;
+  if (landmarkCtl?.libLight) landmarkCtl.libLight.intensity = 110 * state.night;
   scene.fog.color.copy(bot);
   scene.fog.density = 0.00022 + state.night * 0.00024;
   stars.material.opacity = state.night * 0.9;
