@@ -21,6 +21,7 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0xd3e0ea, 0.00024);
 const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.25, 12000);
 camera.position.set(470, 640, 790);
+if (window.innerWidth < 820) camera.position.set(780, 1080, 1220);
 
 /* ---------------- sky & lights ---------------- */
 const sky = createSky();
@@ -250,6 +251,11 @@ function handleViewParam() {
   if (new URLSearchParams(location.search).get('ui') === '0') document.body.classList.add('clean');
   if (v === 'walkgate' && explore) {
     explore.enterWalk({ x: -2, z: -548, yaw: Math.PI });
+    return;
+  }
+  if (v === 'overview' && window.innerWidth < 820) {
+    camera.position.set(780, 1080, 1220);
+    explore?.focusPoint?.(0, 20);
     return;
   }
   const views = {

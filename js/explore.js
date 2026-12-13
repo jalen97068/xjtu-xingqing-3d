@@ -113,7 +113,6 @@ export function initExplore(ctx) {
     for (const b of document.querySelectorAll('#mode-seg button')) b.classList.toggle('active', b.dataset.mode === m);
     if (m === 'orbit') {
       exitLock();
-      $('panel')?.classList.add('open');
     } else {
       $('panel')?.classList.remove('open');
       camera.rotation.order = 'YXZ';
@@ -551,6 +550,7 @@ export function initExplore(ctx) {
   renderCats();
   renderList();
   drawMap();
+  if (window.innerWidth <= 820) $('panel').classList.remove('open');
   if (ctx.onReady) ctx.onReady();
 
   return {

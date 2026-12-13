@@ -538,7 +538,7 @@ export async function buildWorld(scene, data, progress = () => {}) {
       mesh.name = b.name || ('building-' + b.id);
       group.add(mesh);
       buildingMeshes.push(mesh);
-      const rm = roofMat.clone(); rm.color = new THREE.Color(b.roof);
+      const rm = roofMat.clone(); rm.color = new THREE.Color(b.roof).multiplyScalar(1.18);
       const roofMesh = new THREE.Mesh(roofMerged, rm);
       roofMesh.castShadow = true; roofMesh.receiveShadow = true;
       roofMesh.userData.building = b;
@@ -554,7 +554,7 @@ export async function buildWorld(scene, data, progress = () => {}) {
       outsideWall.push(wallG);
       const roofG = roofMerged.clone();
       const nr = roofG.attributes.position.count;
-      const cr = new Float32Array(nr * 3); const rc = new THREE.Color(b.roof);
+      const cr = new Float32Array(nr * 3); const rc = new THREE.Color(b.roof).multiplyScalar(1.18);
       for (let k = 0; k < nr; k++) { cr[k * 3] = rc.r; cr[k * 3 + 1] = rc.g; cr[k * 3 + 2] = rc.b; }
       roofG.setAttribute('color', new THREE.BufferAttribute(cr, 3));
       outsideRoof.push(roofG);
